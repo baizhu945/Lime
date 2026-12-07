@@ -6,15 +6,6 @@ import org.gradle.api.tasks.PathSensitivity
 val onnxVersion = extensions.getByType<VersionCatalogsExtension>()
     .named("libs").findVersion("onnxruntimeAndroid").get().requiredVersion
 val onnxAarUrl = "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${onnxVersion}/onnxruntime-android-${onnxVersion}.aar"
-// 头文件不在 AAR 内，需从对应版本源码 raw 取（仅需 C API + provider factory 头）
-val onnxHeadersBase = "https://raw.githubusercontent.com/microsoft/onnxruntime/v${onnxVersion}/include/onnxruntime"
-
-// GitHub 加速镜像（按顺序尝试；不可用时请替换/删除）
-val ghMirrors = listOf(
-    "https://ghfast.top",
-    "https://gh-proxy.com",
-    "https://ghproxy.net",
-)
 
 // 纯 Java（HttpURLConnection）实现下载，跨平台且不依赖外部 curl/powershell：
 //  - 不依赖构建环境 PATH 中是否有 curl（F-Droid 构建服务器曾因找不到 curl 而构建失败）
@@ -77,23 +68,6 @@ fun downloadOnce(url: String, target: File, desc: String): Boolean {
     }
 }
 
-// 按顺序尝试多个 URL（镜像优先，最后官方源），成功即停止，失败自动切换到下一个
-fun downloadWithMirrors(urls: List<String>, target: File, workDir: File, desc: String): Boolean {
-    for (url in urls) {
-        // 已完整下载则跳过
-        if (target.exists() && target.length() > 0) return true
-        if (downloadFile(url, target, workDir, desc)) return true
-        // 失败后清空残留半成品，避免续传污染下一源
-        target.delete()
-    }
-    return false
-}
-
-fun githubUrls(url: String): List<String> = buildList {
-    ghMirrors.forEach { add("${it.trimEnd('/')}/$url") }
-    add(url) // 官方源兜底
-}
-
 val downloadOnnx by tasks.registering {
     val cppDir = file("src/main/jni/onnxruntime")
     val jniLibsDir = file("src/main/jniLibs")
@@ -116,7 +90,7 @@ val downloadOnnx by tasks.registering {
 
         // 1. 下载官方 AAR（含 4 ABI 的 libonnxruntime.so，内置 CPU + NNAPI EP）
         val aar = File(staging, "onnxruntime-android-${onnxVersion}.aar")
-        if (!downloadWithMirrors(listOf(onnxAarUrl), aar, buildDir, "onnxruntime-android AAR")) {
+        if (!downloadFile(onnxAarUrl, aar, buildDir, "onnxruntime-android AAR")) {
             throw GradleException("Failed to download ONNX Runtime Android AAR: $onnxAarUrl")
         }
         println("AAR downloaded: ${aar.length()} bytes")
@@ -137,37 +111,12 @@ val downloadOnnx by tasks.registering {
             if (!src.isFile || src.length() == 0L) throw GradleException("AAR missing jni/$abi/libonnxruntime.so")
         }
 
-        // 下载 core/session/ 目录下所需头文件（c_api.h 依赖 ep_c_api.h、
-        // error_code.h 等，需完整覆盖以通过编译），统一提升到 include 顶层供 #include 直接命中。
-        val dstHeaders = File(staging, "include")
-        dstHeaders.mkdirs()
-        val headersToFetch = listOf(
-            "core/session/environment.h",
-            "core/session/experimental_onnxruntime_cxx_api.h",
-            "core/session/experimental_onnxruntime_cxx_inline.h",
-            "core/session/onnxruntime_c_api.h",
-            "core/session/onnxruntime_cxx_api.h",
-            "core/session/onnxruntime_cxx_inline.h",
-            "core/session/onnxruntime_env_config_keys.h",
-            "core/session/onnxruntime_ep_c_api.h",
-            "core/session/onnxruntime_ep_device_ep_metadata_keys.h",
-            "core/session/onnxruntime_error_code.h",
-            "core/session/onnxruntime_experimental_c_api.h",
-            "core/session/onnxruntime_experimental_c_api.inc",
-            "core/session/onnxruntime_experimental_cxx_api.h",
-            "core/session/onnxruntime_float16.h",
-            "core/session/onnxruntime_lite_custom_op.h",
-            "core/session/onnxruntime_run_options_config_keys.h",
-            "core/session/onnxruntime_session_options_config_keys.h",
-        )
-        for (rel in headersToFetch) {
-            val target = java.io.File(dstHeaders, rel.substringAfterLast("/"))
-            val url = "$onnxHeadersBase/$rel"
-            if (downloadWithMirrors(githubUrls(url), target, buildDir, "onnxruntime header $rel")) {
-                println("Header ok: ${target.name}")
-            } else {
-                throw GradleException("Failed to fetch ONNX Runtime header $rel: $url")
-            }
+        // Public headers ship in the same official AAR as the libraries. Do not mix in
+        // implementation headers from a separate source tree (environment.h is not public).
+        val dstHeaders = File(aarDir, "headers")
+        for (name in listOf("onnxruntime_c_api.h", "onnxruntime_ep_c_api.h", "onnxruntime_error_code.h")) {
+            val header = File(dstHeaders, name)
+            if (!header.isFile || header.length() == 0L) throw GradleException("AAR missing headers/$name")
         }
 
         // 全部下载并校验后才部署；任何复制失败都不会写入成功 marker。

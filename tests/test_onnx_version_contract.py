@@ -13,7 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 class OnnxVersionContract(unittest.TestCase):
     def test_catalog_and_java_dependency(self):
         catalog = tomllib.loads((ROOT / 'gradle/libs.versions.toml').read_text())
-        self.assertEqual(catalog['versions']['onnxruntimeAndroid'], '1.28.0')
+        self.assertEqual(catalog['versions']['onnxruntimeAndroid'], '1.31.1')
         self.assertEqual(catalog['libraries']['onnxruntime-android']['version']['ref'], 'onnxruntimeAndroid')
         app = (ROOT / 'app/build.gradle.kts').read_text()
         self.assertIn('implementation(libs.onnxruntime.android)', app)
@@ -28,11 +28,15 @@ class OnnxVersionContract(unittest.TestCase):
         self.assertIn('nnapiMarker.delete()', task)
         self.assertIn('staging.deleteRecursively()', task)
         self.assertNotIn('return@doLast', task)
-        self.assertIn('throw GradleException("Failed to fetch ONNX Runtime header', task)
+        self.assertIn('val dstHeaders = File(aarDir, "headers")', task)
+        self.assertNotIn('raw.githubusercontent.com', task)
+        for header in ('onnxruntime_c_api.h', 'onnxruntime_ep_c_api.h', 'onnxruntime_error_code.h'):
+            self.assertIn(f'"{header}"', task)
+        self.assertIn('!header.isFile || header.length() == 0L', task)
         self.assertIn('src.length() == 0L', task)
         for abi in ('armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'):
             self.assertRegex(task, rf'"{re.escape(abi)}"')
-        self.assertLess(task.index('Failed to fetch ONNX Runtime header'), task.index('dstHeaders.copyRecursively'))
+        self.assertLess(task.index('AAR missing headers/'), task.index('dstHeaders.copyRecursively'))
         self.assertLess(task.index('src.copyTo('), task.index('nnapiMarker.writeText(onnxVersion)'))
 
 
