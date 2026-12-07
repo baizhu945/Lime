@@ -51,6 +51,8 @@ import androidx.compose.runtime.setValue
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.DisplayMode
 import com.kingzcheung.xime.settings.ButtonLayout
+import com.kingzcheung.xime.settings.InputLanguage
+import com.kingzcheung.xime.settings.LayoutKind
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.swipeHandlerFor
 import com.kingzcheung.xime.keyboard.GestureAction
@@ -508,6 +510,8 @@ fun KeyboardLayout(
 
     CompositionLocalProvider(
         LocalFourteenKeyLayout provides fourteenKey,
+        LocalBlockEmptyLetterSwipes provides (!isAsciiMode && glideProfile.language == InputLanguage.CHINESE &&
+            glideProfile.layout.kind == LayoutKind.ALPHABETIC),
         LocalLetterGeometry provides geometry,
         LocalProbabilityField provides probabilityField,
         LocalCustomLayout provides letterLayout,

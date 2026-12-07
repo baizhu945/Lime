@@ -16,18 +16,29 @@ class QwertySymbolEditorTest {
 
     @Test fun fixedLayoutEditsSymbolsAcrossSchemesWithoutCreatingLayout() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val previous = QwertySwipeSymbols.load(context, false)
+        // Allow one-time product migrations to record their own versions before we snapshot this key.
+        KeysConfigHelper.loadConfig(context)
+        val prefs = SettingsPreferences.getPrefsPublic(context)
+        val upQ = "qwerty_symbols_zh_up.q"
+        val previous = prefs.getString(upQ, null)
+        val versionsKey = "qwerty_symbol_versions"
+        val previousVersions = prefs.getString(versionsKey, null)
+        val versionName = "test-${java.util.UUID.randomUUID()}"
         val english = QwertySwipeSymbols.load(context, true)
         val layouts = CustomKeyboardLayouts.load(context)
         val schema = SettingsPreferences.getCurrentSchema(context)
         try {
+            // Inject an on-disk version written *before* sanitization, not via today's saver.
+            val record = (listOf(versionName, "旧(9)★") + List(51) { "()" }).joinToString("\u001f")
+            assertTrue(prefs.edit().remove(upQ).putString(versionsKey,
+                listOfNotNull(previousVersions, record).joinToString("\u001e")).commit())
             rule.setContent { MaterialTheme { CustomLayoutManager("default", true) {} } }
             rule.onNodeWithText("编辑符号").performClick()
             rule.waitUntil(10_000) {
                 rule.onAllNodes(hasTestTag("symbol-editor-up") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }
             saveUiEvidence("qwerty-symbol-editor", rule.onRoot())
-            rule.onNodeWithTag("symbol-editor-up").performScrollTo().performTextReplacement("★")
+            rule.onNodeWithTag("symbol-editor-up").performScrollTo().performTextReplacement("(★)!")
             rule.onNodeWithTag("symbol-editor-up").assertTextContains("★")
             // Text replacement focuses the field. Finish the real IME dismissal before
             // scrolling/clicking, so its asynchronous insets cannot move the save target.
@@ -46,6 +57,14 @@ class QwertySymbolEditorTest {
             }
             rule.onNodeWithTag("symbol-editor-up").assertTextContains("★")
             saveUiEvidence("qwerty-symbol-editor-saved", rule.onRoot())
+            rule.onNode(hasAnyAncestor(hasTestTag("symbol-version:$versionName")) and hasText("载入"))
+                .performScrollTo().performClick()
+            rule.onNodeWithTag("symbol-editor-up").assert(
+                SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.EditableText,
+                    androidx.compose.ui.text.AnnotatedString("旧9★")))
+            rule.onNodeWithTag("symbol-editor-down").assert(
+                SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.EditableText,
+                    androidx.compose.ui.text.AnnotatedString("")))
             assertEquals(layouts, CustomKeyboardLayouts.load(context))
             assertEquals(schema, SettingsPreferences.getCurrentSchema(context))
             assertEquals(english, QwertySwipeSymbols.load(context, true))
@@ -60,7 +79,12 @@ class QwertySymbolEditorTest {
                 (QwertySwipeSymbols.load(context, false)["up.q"] == "★"))
             throw failure
         } finally {
-            QwertySwipeSymbols.save(context, false, previous)
+            // Only Q-up was saved. Loading a version into the form must not persist the other slots.
+            assertTrue(prefs.edit().apply {
+                if (previous == null) remove(upQ) else putString(upQ, previous)
+                if (previousVersions == null) remove(versionsKey) else putString(versionsKey, previousVersions)
+            }.commit())
+            KeysConfigHelper.loadConfig(context)
             KeysConfigHelper.setActiveKeyboardSchema(schema)
         }
     }

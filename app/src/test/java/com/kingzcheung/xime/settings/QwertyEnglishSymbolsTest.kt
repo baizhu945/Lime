@@ -20,9 +20,10 @@ class QwertyEnglishSymbolsTest {
         for (key in QwertySwipeSymbols.keys.map(Char::toString)) {
             assertNotEquals(key, QwertySwipeSymbols.up(true).getValue(key), QwertySwipeSymbols.down(true).getValue(key))
         }
-        // 第一排下角标中英一样。
-        for (key in "qwertyuiop".map(Char::toString)) {
-            assertEquals(QwertySwipeSymbols.down(false).getValue(key), QwertySwipeSymbols.down(true).getValue(key))
+        // 中文第一排不再提供 ASCII，英文第一排仍保留原位。
+        for ((key, symbol) in "qwertyuiop".zip("!@#$%^&*()")) {
+            assertEquals("", QwertySwipeSymbols.down(false).getValue(key.toString()))
+            assertEquals(symbol.toString(), QwertySwipeSymbols.down(true).getValue(key.toString()))
         }
         assertEquals(listOf("{", "}", "|", "+"), listOf("j", "k", "h", "s").map { QwertySwipeSymbols.down(true).getValue(it) })
     }

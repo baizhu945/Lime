@@ -143,8 +143,8 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
                     "这里写什么就输入什么，不随全角／半角变化；之后再合并或拆开的键回到预设。"
                 else if (english) "英文26键有自己的一套半角符号，换了字母排列也按位置用这一套，点「恢复预设」还原。"
                 else "全拼、双拼等中文26键共用这一套，换了字母排列（Cyletix10、Colemak 等）也按位置用这一套：" +
-                    "上方默认是数字和常用全角符号，下方是半角符号。" +
-                    "这里写什么就输入什么，不随全角／半角变化；只有空格两边的逗号句号跟着全角／半角走。",
+                    "上方保留数字和中文标点，下方默认留空，可以补上中文符号。英文半角标点不用于这些角标；" +
+                    "需要半角标点时可切到英文键盘。空格两边的逗号、句号仍跟随全角／半角设置。",
                 style = MaterialTheme.typography.bodySmall)
             val boardRows = if (fourteen) FourteenKeySymbols.rows
                 else customLayout?.let(CustomLayoutSymbols::rows)
@@ -179,7 +179,9 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
                 listOf("up" to "上方（$topGesture）", "down" to "下方（$bottomGesture）").forEach { (direction, label) ->
                     val id = "$direction.$selected"
                     OutlinedTextField(value = values[id].orEmpty(), onValueChange = { value ->
-                        values = values + (id to value); dirty = true; message = ""
+                        val symbol = if (!english && merged == null) QwertySwipeSymbols.withoutEnglishPunctuation(value) else value
+                        values = values + (id to symbol); dirty = true
+                        message = if (symbol != value) "中文26键不使用英文半角标点" else ""
                     }, label = { Text("${selected.uppercase()} $label") }, singleLine = true,
                         enabled = loaded && !busy, modifier = Modifier.weight(1f).testTag("symbol-editor-$direction"))
                 }
@@ -236,7 +238,8 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
                     Row(Modifier.fillMaxWidth().testTag("symbol-version:$name"), verticalAlignment = Alignment.CenterVertically) {
                         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         TextButton(enabled = loaded && !busy, onClick = {
-                            values = versions.getValue(name); dirty = true
+                            values = versions.getValue(name).mapValues { QwertySwipeSymbols.withoutEnglishPunctuation(it.value) }
+                            dirty = true
                             message = "已载入「$name」，点「保存符号」后生效"
                         }) { Text("载入") }
                         TextButton(enabled = !busy, onClick = {

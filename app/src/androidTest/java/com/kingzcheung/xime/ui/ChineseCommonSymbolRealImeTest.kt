@@ -34,12 +34,15 @@ class ChineseCommonSymbolRealImeTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsPreferences.getPrefsPublic(context)
         // Only fixture-owned settings; service migrations and user records are not ours to replay.
+        val letterDefaults = listOf("zh_up.z", "zh_up.x", "zh_up.o", "zh_up.p", "zh_down.o", "zh_down.p",
+            "en_down.o", "en_down.p").map { "qwerty_symbols_$it" }
         val ownedKeys = setOf("current_schema", "current_schema_dual", "last_input_mode_zh",
             "floating_mode", "input_text_location", "mode_change_target", "deployment_done", "deployment_hash",
             "qwerty_comma_key", "qwerty_period_key_v2", "reverse_symbol_swipe", "symbol_input_mode",
             SettingsPreferences.KEY_PUNCTUATION_FULL_WIDTH, "english_punctuation_space",
             com.kingzcheung.xime.settings.LanguageSwitchPreferences.MODE_KEY,
-            "last_input_mode_en", "selected_input_profile_zh", "selected_input_profile_en")
+            "last_input_mode_en", "selected_input_profile_zh", "selected_input_profile_en",
+            "zxcv_edit_shortcuts", "letter_layout_en", SettingsPreferences.KEY_PAIRED_SYMBOLS) + letterDefaults
         val saved = ownedKeys.associateWith { prefs.all[it] }
         val previousIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         val previousSubtype = Settings.Secure.getInt(context.contentResolver, Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE, -1)
@@ -61,6 +64,12 @@ class ChineseCommonSymbolRealImeTest {
         try {
             // A previous test's service ComposeView may retain its disposed test recomposer.
             stopKeyboardService(context, imeComponent, ime)
+            assertTrue(prefs.edit().apply {
+                letterDefaults.forEach { remove(it) }
+                remove("letter_layout_en")
+                putBoolean("zxcv_edit_shortcuts", false)
+                putBoolean(SettingsPreferences.KEY_PAIRED_SYMBOLS, false)
+            }.commit())
             val (user, shared) = RimeConfigHelper.initializeRimeDataAsync(context)
             engine.initialize(user, shared)
             assertTrue(RimeConfigHelper.ensureDeployment(context))
@@ -158,11 +167,13 @@ class ChineseCommonSymbolRealImeTest {
                 assertEquals("标点提交后不能残留组码", "", engine.getInput())
             }
             fun tap(tag: String) = key(tag).performTouchInput { click() }
-            fun alternate(tag: String) = key(tag).performTouchInput {
+            fun vertical(tag: String, pullDown: Boolean) = key(tag).performTouchInput {
                 down(center)
-                moveTo(center + Offset(0f, 80f * context.resources.displayMetrics.density), delayMillis = 120)
+                val distance = 80f * context.resources.displayMetrics.density
+                moveTo(center + Offset(0f, if (pullDown) distance else -distance), delayMillis = 120)
                 up()
             }
+            fun alternate(tag: String) = vertical(tag, pullDown = true)
             fun ready(primary: String, secondary: String, commaPrimary: String, commaSecondary: String) {
                 try {
                     rule.waitUntil(5_000) {
@@ -220,6 +231,15 @@ class ChineseCommonSymbolRealImeTest {
             chinesePunctuation("。", ".", "，", ",")
             width(false)
             chinesePunctuation(".", "。", ",", "，")
+            // Fence the two unbound physical up-swipes with positive editor commits. A stray
+            // tap, pending composition, or fallback to the digit/old ASCII slot must fail.
+            for ((key, digit) in listOf("o" to "9", "p" to "0")) {
+                vertical("qwerty-key:$key", pullDown = false)
+                vertical("qwerty-key:$key", pullDown = true); settled(digit)
+            }
+            vertical("qwerty-key:z", pullDown = true); settled("（")
+            vertical("qwerty-key:x", pullDown = true); settled("）")
+            checkChineseSnapshot()
             tap("configured-earth-key")
             rule.waitUntil(5_000) { engine.isAsciiMode() }
             ready(".", ".", ",", ",")
@@ -227,6 +247,8 @@ class ChineseCommonSymbolRealImeTest {
             key(comma).assert(hasAnyDescendant(hasText("，")).not())
             tap(period); settled(".")
             tap(comma); settled(",")
+            vertical("qwerty-key:o", pullDown = false); settled("(")
+            vertical("qwerty-key:p", pullDown = false); settled(")")
             tap("configured-earth-key")
             // The existing language switch may restore that language's width preference.
             // Select the intended half-width fixture again rather than assume it stayed latched.

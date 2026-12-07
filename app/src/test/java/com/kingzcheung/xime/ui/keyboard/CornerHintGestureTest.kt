@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -128,16 +129,27 @@ class CornerHintGestureTest {
     private fun letterKeys(english: Boolean) = KeysConfigHelper.getKeyRows(english).flatten()
         .filter { key -> key.isNotEmpty() && key.all { it.lowercaseChar() in 'a'..'z' } }
 
+    private val mergedSchemas = setOf("pinyin_14jian", "double_pinyin_flypy_14jian", "pinyin_17jian", "pinyin_18jian")
+
     private fun checkEveryKey(reverse: Boolean) {
         for (board in layouts) {
             use(board)
             val id = board.toString()
-            for (key in letterKeys(board.english)) {
+            val keys = letterKeys(board.english)
+            val standardChinese = !board.english && board.schema in setOf("rime_ice", "double_pinyin_flypy")
+            val alphabet = "qwertyuiopasdfghjklzxcvbnm"
+            if (standardChinese) assertEquals("$id 26 个键的顺序", alphabet.map(Char::toString), keys)
+            for (key in keys) {
                 val tag = "qwerty-key:$key"
                 val (top, bottom) = cornerHints(tag, key)
-                // 字母布局一律上下两个角标都有：没有下角标就是漏配。
                 assertTrue("$id $key 缺上角标", top != null)
-                assertTrue("$id $key 缺下角标", bottom != null)
+                if (!board.english && board.schema !in mergedSchemas) {
+                    assertEquals("$id $key 不应画下角标", null, bottom)
+                    if (standardChinese) {
+                        val index = alphabet.indexOf(key)
+                        assertEquals("$id $key 上角标", "1234567890～—…·¥、【】！（）：；《》？"[index].toString(), top)
+                    }
+                } else assertTrue("$id $key 缺下角标", bottom != null)
                 val pullDown = swipe(tag, pullDown = true)
                 val swipeUp = swipe(tag, pullDown = false)
                 assertEquals("$id $key 下拉（反转=$reverse）", if (reverse) bottom else top, pullDown)
@@ -155,6 +167,38 @@ class CornerHintGestureTest {
         preferences = KeyboardInputPreferences(reverseSymbolSwipe = true)
         show()
         checkEveryKey(reverse = true)
+    }
+
+    @Test fun clearedTopAndCompletelyEmptyKeyConsumeOnlyTheSwipedDirection() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        KeysConfigHelper.loadConfig(app) // Finish ordinary layout migrations before seeding old overrides.
+        val prefs = com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(app)
+        val overrides = mapOf("up.q" to "()", "down.q" to "(★)", "up.w" to "[]", "down.w" to "!?")
+            .mapKeys { (slot, _) -> "qwerty_symbols_zh_$slot" }
+        val saved = overrides.keys.associateWith { prefs.getString(it, null) }
+        try {
+            assertTrue(prefs.edit().apply { overrides.forEach { (k, v) -> putString(k, v) } }.commit())
+            show()
+            use(Board("rime_ice"))
+            for (reverse in listOf(false, true)) {
+                rule.runOnIdle { preferences = preferences.copy(reverseSymbolSwipe = reverse) }
+                rule.waitForIdle()
+                assertEquals(null to "★", cornerHints("qwerty-key:q", "q"))
+                assertEquals(null to null, cornerHints("qwerty-key:w", "w"))
+                assertEquals(null, swipe("qwerty-key:q", pullDown = !reverse))
+                assertEquals("★", swipe("qwerty-key:q", pullDown = reverse))
+                assertEquals(null, swipe("qwerty-key:w", pullDown = true))
+                assertEquals(null, swipe("qwerty-key:w", pullDown = false))
+                typed.clear()
+                rule.onNodeWithTag("qwerty-key:w", true).performTouchInput { click() }
+                rule.runOnIdle { assertEquals(listOf("w"), typed) }
+            }
+        } finally {
+            assertTrue(prefs.edit().apply {
+                saved.forEach { (k, v) -> if (v == null) remove(k) else putString(k, v) }
+            }.commit())
+            KeysConfigHelper.loadConfig(app)
+        }
     }
 
     @Test fun longPressGivesTheTopHintOnEveryLayout() {

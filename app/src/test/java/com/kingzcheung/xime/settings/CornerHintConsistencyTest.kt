@@ -15,7 +15,7 @@ import java.io.File
  * 所有字母布局的角标只有两条规则（用户 10-30：模式太多难免疏忽，统一）：
  * 单字母键按所在位置用 26 键那一格的上下角标（换排列、自建布局都一样，蜂窝按字母）；
  * 合并键（14/17/18 键、自建双字母布局）按读顺序用 [MergedKeySymbols]。
- * 每个字母键上下两个角标都有，印的就是上屏的（label == value）。手势方向见 CornerHintGestureTest。
+ * 中文 26 键下方为空，其余非空角标印的就是上屏的（label == value）。手势方向见 CornerHintGestureTest。
  */
 class CornerHintConsistencyTest {
     @get:Rule val temp = TemporaryFolder()
@@ -68,7 +68,7 @@ class CornerHintConsistencyTest {
     private fun letterKeys(board: Board) = KeysConfigHelper.getKeyRows(board.english).flatten()
         .filter { key -> key.isNotEmpty() && key.all { it.lowercaseChar() in 'a'..'z' } }.map { it.lowercase() }
 
-    /** 上下两个角标都有，都是直接上屏，印的就是上屏的。 */
+    /** 每个槽都被显式绑定：空槽 NONE，非空槽 COMMIT。 */
     private fun hints(board: Board, key: String): Pair<String, String> {
         val gesture = KeysConfigHelper.getKeyGesture(key, board.english)
         val up = gesture?.swipeUp
@@ -76,6 +76,12 @@ class CornerHintConsistencyTest {
         assertNotNull("$board $key 没有上角标", up)
         assertNotNull("$board $key 没有下角标", down)
         for ((name, def) in listOf("上" to up!!, "下" to down!!)) {
+            if (name == "下" && board in singleLetterBoards && !board.english) {
+                assertEquals("$board $key 空槽", "", def.value)
+                assertEquals("$board $key 空槽不显示", "", def.label)
+                assertEquals("$board $key 空槽不可回退", GestureAction.NONE, def.action)
+                continue
+            }
             assertTrue("$board $key $name 角标是空的", def.value.isNotEmpty())
             assertEquals("$board $key $name 角标印的和上屏的不一样", def.value, def.label)
             assertEquals("$board $key $name 角标不是直接上屏", GestureAction.COMMIT, def.action)

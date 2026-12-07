@@ -1,10 +1,11 @@
 package com.kingzcheung.xime.settings
 
 import android.content.Context
+import com.kingzcheung.xime.keyboard.GestureAction
 
 /**
  * 角标都是固定字符，印什么上屏什么，不随全角／半角转换（只有空格两侧的逗号句号跟随）。
- * 中文：上角标是数字和常用全角符号，下角标是半角符号；英文上角标同位置换半角，下角标放补充符号。
+ * 中文 26 键不提供英文半角标点；数字和中文标点保留原位。英文有独立的上下角标。
  */
 internal object QwertySwipeSymbols {
     val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
@@ -14,16 +15,19 @@ internal object QwertySwipeSymbols {
         "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
         "～", "—", "…", "·", "¥", "、", "【", "】", "！",
         "（", "）", "：", "；", "《", "》", "？")
-    val down = preset(
-        "!", "@", "#", "$", "%", "^", "&", "*", "(", ")",
-        "~", "-", "_", "'", "=", "\\", "[", "]", "/",
-        "\"", "`", ":", ";", "<", ">", "?")
+    // 下方原来全是英文符号，保留可编辑的空位，不补另一套重复的中文括号等。
+    val down = up.mapValues { "" }
+
+    /** 只去掉 ASCII 标点（含 @、+ 等符号）；数字、中文标点和用户的文字不变。 */
+    fun withoutEnglishPunctuation(text: String): String = text.filterNot {
+        it in '!'..'/' || it in ':'..'@' || it in '['..'`' || it in '{'..'~'
+    }
     // 英文上角标和中文同一位置，换成对应的半角（没有半角的 … · ¥ 照旧）：中文上滑哪个，英文同一个键就是它的半角。
     val englishUp = preset(
         "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
         "~", "-", "…", "·", "¥", "\\", "[", "]", "!",
         "(", ")", ":", ";", "<", ">", "?")
-    // 英文下角标作补充：中文下角标里不和上角标重复的留在原位，其余换成不常用符号（用户 10-19 定）。
+    // 英文下角标保留原半角和补充符号。
     val englishDown = preset(
         "!", "@", "#", "$", "%", "^", "&", "*", "(", ")",
         "≈", "+", "_", "'", "=", "|", "{", "}", "/",
@@ -158,12 +162,24 @@ internal object QwertySwipeSymbols {
         if (key !in up) return original
         fun gesture(direction: String, preset: String, configured: GestureDef?): GestureDef {
             val override = overrides["$direction.$key"]
-            if (override == null && configured != null) return configured
-            val value = override ?: preset
+            if (override == null && configured != null) {
+                // 命令名等不是上屏文本，不能过滤其中的下划线等字符。
+                if (english || (configured.action != null && configured.action != GestureAction.COMMIT)) return configured
+                val labels = configured.labels.map(::withoutEnglishPunctuation).filter(String::isNotEmpty)
+                // YAML 的多行 label 也保存为换行连接的字符串；删除空行，不能留下可提交的换行。
+                val label = if (configured.labels.isNotEmpty() && configured.label == configured.labels.joinToString("\n"))
+                    labels.joinToString("\n") else withoutEnglishPunctuation(configured.label)
+                val value = if (configured.value.isEmpty()) label else withoutEnglishPunctuation(configured.value)
+                if (value == configured.value.ifEmpty { configured.label } && label == configured.label && labels == configured.labels) return configured
+                return configured.copy(value = value, label = if (value.isEmpty()) "" else label.ifEmpty { value },
+                    labels = if (value.isEmpty()) emptyList() else labels,
+                    action = if (value.isEmpty()) GestureAction.NONE else configured.action)
+            }
+            val raw = override ?: preset
+            val value = if (english || override == null) raw else withoutEnglishPunctuation(raw)
             return GestureDef(label = value, value = value,
                 display = if (direction == "up") original?.swipeUp?.display ?: DisplayMode.BOTH else DisplayMode.BOTH,
-                action = if (value.isEmpty()) com.kingzcheung.xime.keyboard.GestureAction.NONE
-                    else com.kingzcheung.xime.keyboard.GestureAction.COMMIT)
+                action = if (value.isEmpty()) GestureAction.NONE else GestureAction.COMMIT)
         }
         return (original ?: KeyGestureConfig()).copy(
             swipeUp = gesture("up", up(english).getValue(key), custom?.swipeUp),

@@ -79,6 +79,9 @@ val LocalKeyVisualPadding = staticCompositionLocalOf {
  *  独立于 shadow.shape_radius，为统一配置化而设。 */
 val LocalKeyCornerRadius = staticCompositionLocalOf { 8.dp }
 
+/** 中文 26 键：划过已清空的角标不应回退成普通字母点按。 */
+internal val LocalBlockEmptyLetterSwipes = staticCompositionLocalOf { false }
+
 /** 按键内容随按键实际高度放大；手机尺寸下保持原字号。 */
 internal fun adaptiveKeyContentScale(
     keyHeightDp: Float,
@@ -431,6 +434,7 @@ fun SwipeableKeyButton(
             if (ctrlTargets?.ctrlTap(pick) != true) onClick()
         }
     }
+    val blockEmptySwipes = LocalBlockEmptyLetterSwipes.current && letterGroup != null && probabilityLetter != null
     val gestureActions = if (flick != null) KeyGestureActions(
         // 拂动：方向固定对应字母，不随角标方向反转；数字等改为长按。
         text = text,
@@ -472,6 +476,8 @@ fun SwipeableKeyButton(
         downPreviewText = swipeDownKeyLabel?.takeIf { it.isNotEmpty() } ?: swipeDownText,
         onUp = onSwipe,
         onDown = onSwipeDown,
+        blockUpSwipe = blockEmptySwipes && onSwipe == null,
+        blockDownSwipe = blockEmptySwipes && onSwipeDown == null,
         longPressItems = longPressItems.orEmpty(),
         onLeft = letters?.let { { onLetterSelection?.invoke(it.first); Unit } } ?: onSwipeLeft,
         // 「字母键显示大写」只改显示：方向提示跟键帽一样大写，送出的仍是 letters 原样。

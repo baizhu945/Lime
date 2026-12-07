@@ -103,9 +103,9 @@ class QwertySwipeSymbolsTest {
     @Test fun presetMatchesEveryRequestedKeyExactly() {
         val keys = "qwertyuiopasdfghjklzxcvbnm"
         assertEquals(26, QwertySwipeSymbols.up.size)
-        // 中文：上方数字和常用全角符号，下方半角符号。英文上角标同位置换半角，下角标放补充符号（10-19）。
+        // 中文保留原上角标，下方原半角标点全部移除。英文不随之改变。
         assertEquals("1234567890～—…·¥、【】！（）：；《》？", keys.map { QwertySwipeSymbols.up.getValue(it.toString()) }.joinToString(""))
-        assertEquals("!@#$%^&*()~-_'=\\[]/\"`:;<>?", keys.map { QwertySwipeSymbols.down.getValue(it.toString()) }.joinToString(""))
+        assertEquals(List(26) { "" }, keys.map { QwertySwipeSymbols.down.getValue(it.toString()) })
         assertEquals("1234567890~-…·¥\\[]!():;<>?", keys.map { QwertySwipeSymbols.englishUp.getValue(it.toString()) }.joinToString(""))
         assertEquals("!@#$%^&*()≈+_'=|{}/\"`×÷≤≥°", keys.map { QwertySwipeSymbols.englishDown.getValue(it.toString()) }.joinToString(""))
     }
@@ -120,13 +120,82 @@ class QwertySwipeSymbolsTest {
         assertEquals(original.longPress, edited.longPress)
         assertNull(QwertySwipeSymbols.apply("space", null, emptyMap(), null))
     }
+    @Test fun savedVersionAndExplicitOverridesCannotReintroduceAsciiPunctuation() {
+        val prefs = mock<android.content.SharedPreferences>()
+        val context = mock<android.content.Context>()
+        whenever(context.getSharedPreferences("kime_settings", android.content.Context.MODE_PRIVATE)).thenReturn(prefs)
+        val punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+        val retained = "中 文Az09（★）🙂"
+        val raw = punctuation + retained
+        whenever(prefs.getString("qwerty_symbol_versions", null)).thenReturn(
+            (listOf("旧布局") + List(26) { raw } + List(26) { punctuation }).joinToString("\u001f"))
+        val version = QwertySwipeSymbols.versions(context).getValue("旧布局")
+        assertEquals(52, version.size)
+        for (key in "qwertyuiopasdfghjklzxcvbnm".map(Char::toString)) {
+            // Direct assignments and versions loaded by the editor use the same priority over YAML.
+            val explicit = mapOf("up.$key" to raw, "down.$key" to punctuation)
+            val yaml = KeyGestureConfig(swipeDown = GestureDef(label = "回退", value = "回退"))
+            for (values in listOf(explicit, version)) {
+                val gesture = QwertySwipeSymbols.apply(key, null, values, yaml)!!
+                assertEquals(retained, gesture.swipeUp!!.value)
+                assertEquals(retained, gesture.swipeUp.label)
+                assertEquals(GestureAction.COMMIT, gesture.swipeUp.action)
+                assertEquals("", gesture.swipeDown!!.value)
+                assertEquals("", gesture.swipeDown.label)
+                assertEquals(GestureAction.NONE, gesture.swipeDown.action)
+            }
+            val english = QwertySwipeSymbols.apply(key, null, explicit, yaml, english = true)!!
+            assertEquals(raw, english.swipeUp!!.value)
+            assertEquals(punctuation, english.swipeDown!!.value)
+        }
+    }
+
+    @Test fun yamlFiltersTextButLeavesOtherGestureActionsIntact() {
+        fun binding(fragment: String): KeyGestureConfig = parseKeyGestureConfig(
+            com.charleskorn.kaml.Yaml.default.parseToYamlNode(fragment) as com.charleskorn.kaml.YamlMap)
+        for (action in listOf("commit", "input")) {
+            val yaml = binding("""
+                swipe_up: { label: "中!文", value: "Az_ 9★!", action: "$action" }
+                swipe_down: { label: "不要回退", value: "()", action: "$action" }
+            """.trimIndent())
+            val chinese = QwertySwipeSymbols.apply("o", null, emptyMap(), yaml)!!
+            assertEquals("中文", chinese.swipeUp!!.label)
+            assertEquals("Az 9★", chinese.swipeUp.value)
+            assertEquals(yaml.swipeUp!!.action, chinese.swipeUp.action)
+            assertEquals("", chinese.swipeDown!!.label)
+            assertEquals("", chinese.swipeDown.value)
+            assertEquals(GestureAction.NONE, chinese.swipeDown.action)
+            val english = QwertySwipeSymbols.apply("o", null, emptyMap(), yaml, english = true)!!
+            assertEquals(yaml.swipeUp, english.swipeUp)
+            assertEquals(yaml.swipeDown, english.swipeDown)
+        }
+        // Multi-line metadata can differ from the scalar label/value; it must not bypass filtering.
+        val lines = GestureDef(label = "词", labels = listOf("A-B", "?", "中文"), value = "词")
+        val filtered = QwertySwipeSymbols.apply("p", null, emptyMap(), KeyGestureConfig(swipeDown = lines))!!
+        assertEquals(lines.copy(labels = listOf("AB", "中文")), filtered.swipeDown)
+        val multiline = binding("""
+            swipe_up: { label: ["(", ")"], value: "（" }
+            swipe_down: { label: ["(", ")"] }
+        """.trimIndent())
+        val effective = QwertySwipeSymbols.apply("o", null, emptyMap(), multiline)!!
+        assertEquals("（", effective.swipeUp!!.label)
+        assertEquals("（", effective.swipeUp.value)
+        assertEquals("", effective.swipeDown!!.label)
+        assertEquals("", effective.swipeDown.value)
+        assertEquals(GestureAction.NONE, effective.swipeDown.action)
+        val command = binding("""swipe_up: { label: "清空!", value: "clear_composition", action: "command" }""")
+        assertEquals(command.swipeUp, QwertySwipeSymbols.apply("o", null, emptyMap(), command)!!.swipeUp)
+    }
+
     @Test fun productionAccessorsAgreeOnChineseAndEnglishGestures() {
         KeysConfigHelper.setActiveKeyboardSchema("rime_ice")
         for (ascii in listOf(false, true)) for (key in QwertySwipeSymbols.keys.map(Char::toString)) {
             assertEquals(QwertySwipeSymbols.up(ascii)[key], KeysConfigHelper.getSwipeUpCommitValue(key, ascii))
             assertEquals(QwertySwipeSymbols.up(ascii)[key], KeysConfigHelper.getSwipeUpLabel(key, ascii))
             assertEquals(QwertySwipeSymbols.down(ascii)[key], KeysConfigHelper.getKeyGesture(key, ascii)!!.swipeDown!!.value)
-            assertEquals(GestureAction.COMMIT, KeysConfigHelper.getSwipeDownAction(key, ascii))
+            assertEquals(QwertySwipeSymbols.down(ascii)[key], KeysConfigHelper.getSwipeDownEnglishText(key, ascii))
+            assertEquals(GestureAction.COMMIT, KeysConfigHelper.getSwipeUpAction(key, ascii))
+            assertEquals(if (ascii) GestureAction.COMMIT else GestureAction.NONE, KeysConfigHelper.getSwipeDownAction(key, ascii))
         }
     }
 }
