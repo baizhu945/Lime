@@ -12,6 +12,49 @@ class SpatialCostsTest {
 
     private fun centerOf(letter: Char) = keyboard().getValue(letter).let { it.x + it.width / 2f to it.y + it.height / 2f }
 
+    @Test fun sigmaControlsBothNormalizedSpreadAndRelativeDecoderPenaltyAtEveryStep() {
+        val keys = keyboard()
+        val (x, y) = centerOf('h')
+        assertEquals(0.45f, SpatialCosts.SIGMA, 0f)
+        assertEquals(SpatialCosts.costs(x, y, 'h', keys, 0.45f), SpatialCosts.costs(x, y, 'h', keys))
+        var previousPeak = 1.01f
+        for (step in 10..100) {
+            val sigma = step / 100f
+            val probability = SpatialCosts.distribution(x, y, keys, sigma)
+            assertEquals(1f, probability.values.sum(), 1e-5f)
+            val peak = probability.getValue('h')
+            assertTrue(peak <= previousPeak)
+            previousPeak = peak
+            val expected = -0.5 / (sigma.toDouble() * sigma)
+            assertEquals(expected, kotlin.math.ln(probability.getValue('g').toDouble() / peak), 1e-5)
+            val costs = SpatialCosts.costs(x, y, 'h', keys, sigma)
+            assertEquals(expected.toFloat().coerceAtLeast(-SpatialCosts.CAP), costs.getValue('g'), 1e-5f)
+            assertNull(costs['p'])
+        }
+    }
+
+    @Test fun changingSigmaDoesNotRewriteQueuedTapsOrEarlierCompositionRecords() {
+        val keys = keyboard()
+        val (x, y) = centerOf('h')
+        SpatialTaps.clear()
+        try {
+            SpatialTaps.offer('h', x, y, keys, 0.10f)
+            SpatialTaps.offer('h', x, y, keys, 1f)
+            val log = SpatialInputLog()
+            val first = log.beforeAppend('h', checkNotNull(SpatialTaps.poll('h')))
+            assertTrue(first.contains("g=-4.6052"))
+            assertEquals(first, log.afterInput("h"))
+            val next = log.beforeAppend('h', checkNotNull(SpatialTaps.poll('h')))
+            assertEquals(first, next.substringBefore(';'))
+            assertTrue(next.substringAfter(';').contains("g=-0.5000"))
+            assertEquals(next, log.afterInput("hh"))
+            assertEquals(first, log.afterInput("h"))
+            assertNull(SpatialTaps.poll('h'))
+        } finally {
+            SpatialTaps.clear()
+        }
+    }
+
     @Test fun centerOfHIsNotACheapReadingOfG() {
         val (x, y) = centerOf('h')
         val cost = SpatialCosts.costs(x, y, 'h', keyboard()).getValue('g')

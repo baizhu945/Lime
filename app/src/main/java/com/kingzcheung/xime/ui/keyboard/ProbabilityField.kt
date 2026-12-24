@@ -108,22 +108,22 @@ internal class ProbabilityFieldState(
 
     data class Sample(val point: Offset, val keys: Map<Char, LetterKeyRect>, val letter: Char)
 
-    fun sample(coordinates: LayoutCoordinates, local: Offset): Sample? {
+    fun sample(coordinates: LayoutCoordinates, local: Offset, sigma: Float): Sample? {
         val owner = frame?.takeIf { it.isAttached } ?: return null
         if (!coordinates.isAttached) return null
         refreshGeometry()
         val geometry = snapshot().takeIf { it.isNotEmpty() } ?: return null
         val point = owner.localPositionOf(coordinates, local)
-        val letter = SpatialCosts.pick(point.x, point.y, geometry) ?: return null
+        val letter = SpatialCosts.pick(point.x, point.y, geometry, sigma) ?: return null
         return Sample(point, geometry, letter)
     }
 
-    fun press(coordinates: LayoutCoordinates, local: Offset) {
-        val sample = sample(coordinates, local)
+    fun press(coordinates: LayoutCoordinates, local: Offset, sigma: Float) {
+        val sample = sample(coordinates, local, sigma)
         touch = sample?.point
         picked = sample?.letter
         probabilities = if (sample == null) emptyMap()
-            else SpatialCosts.distribution(sample.point.x, sample.point.y, sample.keys)
+            else SpatialCosts.distribution(sample.point.x, sample.point.y, sample.keys, sigma)
     }
 
     fun release() {

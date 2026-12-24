@@ -17,6 +17,26 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 class KeyboardInputPreferencesTest {
+    @Test fun spatialSigmaIsWatchedPersistsAndDefaultsSafelyForCorruptValues() {
+        val key = KeyboardInputPreferences.SPATIAL_SIGMA_KEY
+        assertTrue(key in KeyboardInputPreferences.watchedKeys)
+        val original = KeyboardInputPreferences.read(context)
+        assertEquals(0.45f, original.spatialSigma, 0f)
+        for (step in 10..100) {
+            val changed = original.copy(spatialSigma = step / 100f)
+            changed.save(context)
+            assertEquals(changed, KeyboardInputPreferences.read(context))
+        }
+        for (bad in listOf(Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, -2f, 0f, 0.09f, 1.01f)) {
+            values[key] = bad
+            assertEquals(original, KeyboardInputPreferences.read(context))
+            original.copy(spatialSigma = bad).save(context)
+            assertEquals(0.45f, values[key])
+        }
+        values[key] = 0.633f
+        assertEquals(0.63f, KeyboardInputPreferences.read(context).spatialSigma, 0f)
+    }
+
     @Test fun `kana hints persist independently of symbol direction and cursor gestures`() {
         val before = KeyboardInputPreferences.read(context)
         assertEquals(false, before.kanaDirectionHints)

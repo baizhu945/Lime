@@ -18,6 +18,8 @@ object GaussianKeyBoundary {
      * callers may instead supply its actually painted bounds. Negative/nonfinite clearance fails
      * closed. Coincident competitors and numerically unrepresentable/degenerate results do too.
      *
+     * All letters share the same positive σ. The factor 1/(2σ²) cancels in every
+     * comparison, so tuning the spread never requires rebuilding or moving key caps.
      * For each competitor, D_own - D_other = Ax*u² + Bx*u + Ay*v² + By*v + C,
      * with u/v relative to the domain centre. On |u|<=hx, |v|<=hy, replacing each
      * quadratic by max(A,0)*h² is an upper bound (a concave term has centre tangent 0).

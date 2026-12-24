@@ -381,6 +381,7 @@ fun SwipeableKeyButton(
     var buttonBounds by remember { mutableStateOf(Rect.Zero) }
     var hitBox by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var tapPick by remember { mutableStateOf<Char?>(null) }
+    val sigma = inputPreferences.spatialSigma
     val recordTap = { local: Offset ->
         tapPick = null
         val coords = hitBox
@@ -389,14 +390,14 @@ fun SwipeableKeyButton(
             if (probabilityField != null) {
                 // Painting and typing share one measured, keyboard-local Gaussian field.
                 // This remains correct when an ancestor rotates/scales the floating card.
-                probabilityField.sample(coords, local)?.let { sample ->
+                probabilityField.sample(coords, local, sigma)?.let { sample ->
                     tapPick = sample.letter
-                    SpatialTaps.offer(sample.letter, sample.point.x, sample.point.y, sample.keys)
+                    SpatialTaps.offer(sample.letter, sample.point.x, sample.point.y, sample.keys, sigma)
                 }
             } else if (letterGeometry != null) {
                 val root = coords.localToRoot(local)
                 tapPick = letter
-                SpatialTaps.offer(letter, root.x, root.y, letterGeometry.snapshot())
+                SpatialTaps.offer(letter, root.x, root.y, letterGeometry.snapshot(), sigma)
             }
         }
     }
@@ -417,7 +418,7 @@ fun SwipeableKeyButton(
     val recordPressAt = { local: Offset ->
         val coords = hitBox
         if (probabilityField != null && coords != null && coords.isAttached) {
-            probabilityField.press(coords, local)
+            probabilityField.press(coords, local, sigma)
         }
     }
     val tapOrCtrl: () -> Unit = {

@@ -9,6 +9,15 @@ import org.junit.Test
 class SettingsSearchTest {
     private fun titles(q: String) = searchSettings(q).map { it.title }
 
+    @Test fun sigmaSearchOpensThe26KeyControl() {
+        for (query in listOf("σ", "sigma", "高斯", "标准差", "概率键盘", "胖瘦")) {
+            val entry = searchSettings(query).first()
+            assertEquals(query, "高斯标准差 σ", entry.title)
+            assertEquals(entry.title, entry.anchor)
+            assertEquals(LayoutInputCategory.Qwerty.route, entry.target)
+        }
+    }
+
     @Test fun everydayWordsFindTheSwitch() {
         // 用户以为九键长按坏了：搜“长按”要能找到九键拂动。
         assertTrue("拂动选字母" in titles("长按"))

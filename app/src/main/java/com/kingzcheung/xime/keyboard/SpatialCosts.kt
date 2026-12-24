@@ -4,7 +4,7 @@ import java.util.Locale
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Touch → letter probabilities for the probabilistic 26-key letter field.
@@ -21,6 +21,12 @@ import kotlin.math.min
 object SpatialCosts {
     /** Gaussian spread in key-width units. 0.45 keeps the gap between two letters informative. */
     const val SIGMA = 0.45f
+    val sigmaRange = 0.10f..1.00f
+
+    /** Hundredths of a key. A malformed preference should not disable the letter field. */
+    fun normalizeSigma(value: Float): Float =
+        if (value in sigmaRange) (value * 100).roundToInt() / 100f else SIGMA
+
     const val CAP = 4.6051702f
 
     /** Only letters this close (in averaged key widths) can be neighbours of the typed letter. */
@@ -141,8 +147,9 @@ object SpatialCosts {
 object SpatialTaps {
     private val pending = ArrayDeque<Pair<Char, Map<Char, Float>>>()
 
-    fun offer(letter: Char, touchX: Float, touchY: Float, keys: Map<Char, LetterKeyRect>) {
-        val costs = SpatialCosts.costs(touchX, touchY, letter, keys)
+    fun offer(letter: Char, touchX: Float, touchY: Float, keys: Map<Char, LetterKeyRect>, sigma: Float) {
+        // Freeze the cost at tap time. Changing the spread must not reinterpret pending input.
+        val costs = SpatialCosts.costs(touchX, touchY, letter, keys, sigma)
         synchronized(pending) {
             if (pending.size >= 64) pending.removeFirst()
             pending.addLast(letter to costs)

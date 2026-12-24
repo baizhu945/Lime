@@ -21,12 +21,13 @@ import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.SpellingPatches
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.normalizeLetterSwipeDistance
 import com.kingzcheung.xime.ui.keyboard.normalizeCandidateDragPercent
 import com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences
 
 internal enum class LayoutInputCategory(val route: String, val title: String, val description: String) {
-    Qwerty("layout_input_qwerty", "26 键", "纠错、中英混输、生僻字、滑行输入、中文滑行、模糊音、字母错位、空格两侧标点、逗号键和 Shift 分词"),
+    Qwerty("layout_input_qwerty", "26 键", "纠错、高斯标准差、中英混输、生僻字、滑行输入、中文滑行、模糊音、字母错位、空格两侧标点、逗号键和 Shift 分词"),
     Nine("layout_input_nine", "九键与 14 键", "拂动或滑动选字母、触发距离（含日语假名）、方向圆盘、假名提示"),
 }
 
@@ -52,6 +53,12 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                         checked = settings.neighborCorrection, onCheckedChange = {
                             settings = settings.copy(neighborCorrection = it); settings.save(context)
                         })
+                    HorizontalDivider()
+                    SpatialSigmaSetting(settings.spatialSigma) { sigma ->
+                        settings = settings.copy(spatialSigma = sigma)
+                        SettingsPreferences.getPrefsPublic(context).edit()
+                            .putFloat(KeyboardInputPreferences.SPATIAL_SIGMA_KEY, sigma).apply()
+                    }
                     HorizontalDivider()
                     SettingsToggleItem(Icons.TwoTone.Spellcheck, "双拼邻键纠错",
                         "仅用于双拼 26 键（小鹤、自然码等）；按实际键位补充按到相邻键的候选，保留原输入。改动后方案重新部署，要几秒。",

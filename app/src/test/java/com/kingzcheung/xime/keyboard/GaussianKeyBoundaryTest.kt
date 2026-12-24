@@ -77,6 +77,19 @@ class GaussianKeyBoundaryTest {
         for (letter in ansi().keys) checkPolygon(letter, ansi())
     }
 
+    @Test fun everySelectableSigmaPreservesCapDominanceOnUnequalCells() {
+        val keys = ansi().mapValues { (letter, rect) ->
+            rect.copy(width = rect.width + (letter.code % 3 - 1), height = rect.height + letter.code % 2)
+        }
+        for (letter in keys.keys) {
+            val polygon = GaussianKeyBoundary.polygon(letter, keys)
+            assertTrue(polygon.size >= 3)
+            for (vertex in polygon) for (step in 10..100) {
+                assertEquals(letter, SpatialCosts.pick(vertex.x, vertex.y, keys, step / 100f))
+            }
+        }
+    }
+
     @Test fun onePixelWidthAndHeightResidualsKeepEverySampleSafe() {
         val keys = ansi().mapValues { (letter, rect) ->
             rect.copy(width = rect.width + (letter.code % 3 - 1),
