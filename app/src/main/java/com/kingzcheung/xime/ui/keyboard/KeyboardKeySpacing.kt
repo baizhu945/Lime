@@ -14,6 +14,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,12 +124,20 @@ internal fun KeyboardKeySpacingScope(
 internal fun scaledKeyVisualPadding(padding: PaddingValues = LocalKeyVisualPadding.current): PaddingValues {
     val metrics = LocalKeyboardKeyVisualMetrics.current
     val direction = LocalLayoutDirection.current
-    return remember(padding, metrics, direction) {
+    val density = LocalDensity.current
+    val probabilityGrid = LocalProbabilityField.current != null
+    return remember(padding, metrics, direction, density, probabilityGrid) {
+        // A rotated layer can filter an antialiased edge a second time. Guard sides that
+        // would have no physical gap, including Shift/delete beside the letter field.
+        // Only the painted content is inset; registered cells and touch targets stay put.
+        fun guarded(inset: Dp) = with(density) {
+            if (probabilityGrid && inset.roundToPx() == 0) 2.toDp() else inset
+        }
         PaddingValues(
-            start = resolvedKeyInset(padding.calculateStartPadding(direction), metrics.insetX),
-            top = resolvedKeyInset(padding.calculateTopPadding(), metrics.insetY) + metrics.extraInsetY.dp,
-            end = resolvedKeyInset(padding.calculateEndPadding(direction), metrics.insetX),
-            bottom = resolvedKeyInset(padding.calculateBottomPadding(), metrics.insetY) + metrics.extraInsetY.dp,
+            start = guarded(resolvedKeyInset(padding.calculateStartPadding(direction), metrics.insetX)),
+            top = guarded(resolvedKeyInset(padding.calculateTopPadding(), metrics.insetY) + metrics.extraInsetY.dp),
+            end = guarded(resolvedKeyInset(padding.calculateEndPadding(direction), metrics.insetX)),
+            bottom = guarded(resolvedKeyInset(padding.calculateBottomPadding(), metrics.insetY) + metrics.extraInsetY.dp),
         )
     }
 }
